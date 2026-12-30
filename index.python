@@ -1,0 +1,92 @@
+from flask import Flask, request
+import cv2, numpy as np, socket, qrcode, os, tempfile
+from PIL import Image
+import win32print, win32ui
+from PIL import ImageWin
+
+app = Flask(__name__)
+PRINTER = "HP Smart Tank 580"  # Laptop me printer ka jo naam dikhe, wahi yaha likho
+
+HTML = """
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYO PRINT</title></head>
+<body style="font-family:sans-serif;background:#f3f5f7;padding:20px;text-align:center">
+<h1><span style="color:#d9232e">ROYO</span> PRINT</h1>
+<p>Aadhaar, PAN, PDF, Photo dalo, print niklega</p>
+<form method="post" action="/print" enctype="multipart/form-data">
+<input type="file" name="file" accept="image/*,.pdf" required
+ style="width:100%;padding:18px;background:#fff;border-radius:12px;margin:15px 0">
+<select name="copies" style="width:100%;padding:15px;border-radius:12px">
+<option>1</option><option>2</option><option>3</option><option>5</option></select>
+<button style="width:100%;padding:18px;margin-top:15px;background:#1ab64f;color:#fff;
+border:0;border-radius:12px;font-size:18px;font-weight:900">🖨️ Print Karo</button>
+</form></body></html>
+"""
+
+def seedha_crop(img):
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    _, th = cv2.threshold(gray, 235, 255, cv2.THRESH_BINARY_INV)
+    points = cv2.findNonZero(th)
+    if points is None:
+        return img
+    # Tedha seedha karo
+    rect = cv2.minAreaRect(points)
+    angle = rect[-1]
+    if angle < -45:
+        angle += 90
+    if abs(angle) > 0.5 and abs(angle) < 20:
+        h, w = img.shape[:2]
+        m = cv2.getRotationMatrix2D((w/2, h/2), angle, 1)
+        img = cv2.warpAffine(img, m, (w, h), borderValue=(255,255,255))
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        _, th = cv2.threshold(gray, 235, 255, cv2.THRESH_BINARY_INV)
+        points = cv2.findNonZero(th)
+    # Kinara kaato (crop)
+    x, y, w, h = cv2.boundingRect(points)
+    pad = 20
+    x, y = max(0, x-pad), max(0, y-pad)
+    return img[y:y+h+pad*2, x:x+w+pad*2]
+
+def print_image(path, copies):
+    for _ in range(copies):
+        img = Image.open(path).convert("RGB")
+        hdc = win32ui.CreateDC()
+        hdc.CreatePrinterDC(PRINTER)
+        pw, ph = hdc.GetDeviceCaps(110), hdc.GetDeviceCaps(111)  # page size
+        scale = min(pw/img.width, ph/img.height)
+        w, h = int(img.width*scale), int(img.height*scale)
+        hdc.StartDoc("ROYO PRINT"); hdc.StartPage()
+        ImageWin.Dib(img).draw(hdc.GetHandleOutput(), (0, 0, w, h))
+        hdc.EndPage(); hdc.EndDoc(); hdc.DeleteDC()
+
+@app.route("/")
+def home():
+    return HTML
+
+@app.route("/print", methods=["POST"])
+def do_print():
+    f = request.files["file"]
+    copies = int(request.form.get("copies", 1))
+    data = np.frombuffer(f.read(), np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img is None:  # PDF hai to seedha print par bhejo
+        path = os.path.join(tempfile.gettempdir(), f.filename)
+        f.seek(0); f.save(path)
+        for _ in range(copies):
+            os.startfile(path, "print")
+        return "<h2>✅ Print bhej diya</h2>"
+    img = seedha_crop(img)
+    path = os.path.join(tempfile.gettempdir(), "royo_print.jpg")
+    cv2.imwrite(path, img)
+    print_image(path, copies)
+    os.remove(path)  # Document delete, save nahi rahega
+    return "<h2>✅ Print nikal raha hai</h2><p>Document delete kar diya gaya</p>"
+
+if __name__ == "__main__":
+    ip = socket.gethostbyname(socket.gethostname())
+    link = f"http://{ip}:5000"
+    qrcode.make(link).save("royo_qr.png")
+    print("QR ban gaya: royo_qr.png")
+    print("Link:", link)
+    os.startfile("royo_qr.png")
+    app.run(host="0.0.0.0", port=5000)
