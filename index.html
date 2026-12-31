@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYO PRINT</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
+<style>
+#printArea{width:100%;aspect-ratio:210/297;background:#fff}
+#printArea canvas{display:block;margin:0 auto}
+.size-a4 canvas{width:100%}
+.size-aadha canvas{width:100%;max-height:50%}
+.size-card canvas{width:85mm}
+.rang-bw canvas{filter:grayscale(100%) contrast(1.25) brightness(1.05)}
+.rang-colour canvas{filter:none}
+@media print{
+body{background:#fff!important;padding:0!important}
+.no-print{display:none!important}
+#printArea{box-shadow:none!important;margin:0!important;padding:0!important;width:210mm!important;height:297mm!important}
+@page{size:A4 portrait;margin:5mm}
+}
+canvas,#cropImg{max-width:100%}
+input[type=range]{width:100%;height:35px}
+</style></head>
+<body class="bg-gray-100 p-4">
+<div class="no-print max-w-md mx-auto bg-white rounded-2xl shadow p-5">
+<h1 class="text-3xl font-black text-center"><span class="text-red-600">ROYO</span> PRINT</h1>
+<p class="text-center text-sm text-gray-500">A4 Paper Par Print Niklega</p>
+<label class="block mt-5 bg-red-600 text-white text-center py-4 rounded-xl font-black text-lg">
+📄 Document Dalo
+<input id="file" type="file" accept="image/*,.pdf" class="hidden">
+</label>
+<p id="msg" class="text-center text-sm font-bold mt-3 text-gray-600"></p>
+
+<div id="cropBox" class="hidden mt-3">
+<img id="cropImg">
+<p class="text-xs text-center text-gray-500 mt-2">Safed kone kheench kar sirf card rakho</p>
+<div class="grid grid-cols-3 gap-2 mt-3">
+<button onclick="ghumao90(-90)" class="border rounded-lg py-3 font-black">↺ 90°</button>
+<button onclick="ghumao90(0,true)" class="border rounded-lg py-3 font-black">0° Seedha</button>
+<button onclick="ghumao90(90)" class="border rounded-lg py-3 font-black">↻ 90°</button>
+</div>
+<p class="text-center font-black mt-2">🔄 Ghumao: <span id="deg">0</span>°</p>
+<input id="slider" type="range" min="0" max="360" value="0" oninput="sliderGhumao(this.value)">
+<button onclick="cropLagao()" class="w-full mt-2 bg-black text-white py-4 rounded-xl font-black text-lg">✂️ Crop Karo</button>
+</div>
+
+<div id="tools" class="hidden mt-3">
+<label class="font-black text-sm">🎨 Kaisa print chahiye?</label>
+<div class="grid grid-cols-2 gap-2 mt-1">
+<button id="btnColour" onclick="rangBadlo('rang-colour')" class="py-3 rounded-lg font-black border-2 border-red-600 bg-red-50">🌈 Colour</button>
+<button id="btnBW" onclick="rangBadlo('rang-bw')" class="py-3 rounded-lg font-black border-2">⬛ Black & White</button>
+</div>
+
+<label class="font-black text-sm block mt-3">📄 A4 par size chuno:</label>
+<select id="size" onchange="sizeBadlo()" class="w-full border rounded-lg p-3 font-bold mt-1">
+<option value="size-aadha">Aadhaar / PAN - Aadha A4 (sahi size)</option>
+<option value="size-a4">Pura A4 - Bada Document / PDF</option>
+<option value="size-card">Card Size - Chhota (85mm)</option>
+</select>
+<button onclick="saafKaro()" class="w-full mt-2 bg-black text-white rounded-lg py-3 font-black">✨ Saaf Karo</button>
+</div>
+<button id="printBtn" onclick="window.print()" class="hidden w-full mt-3 bg-green-600 text-white py-4 rounded-xl font-black text-lg">🖨️ A4 Par Print Karo</button>
+</div>
+<div id="printArea" class="size-aadha rang-colour max-w-md mx-auto mt-4 shadow hidden"></div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let cropper=null, degree=0;
+const area=document.getElementById('printArea'), msg=document.getElementById('msg');
+
+function sizeBadlo(){ area.classList.remove('size-a4','size-aadha','size-card'); area.classList.add(document.getElementById('size').value); }
+function rangBadlo(r){
+  area.classList.remove('rang-colour','rang-bw'); area.classList.add(r);
+  document.getElementById('btnColour').className='py-3 rounded-lg font-black border-2 '+(r==='rang-colour'?'border-red-600 bg-red-50':'');
+  document.getElementById('btnBW').className='py-3 rounded-lg font-black border-2 '+(r==='rang-bw'?'border-black bg-gray-200':'');
+  msg.textContent=r==='rang-bw'?'⬛ Black & White print hoga':'🌈 Colour print hoga';
+}
+
+document.getElementById('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f)return;
+  area.innerHTML=''; area.classList.add('hidden');
+  document.getElementById('printBtn').classList.add('hidden');
+  document.getElementById('tools').classList.add('hidden');
+  if(cropper){cropper.destroy();cropper=null;}
+  degree=0; document.getElementById('slider').value=0; document.getElementById('deg').textContent=0;
+  if(f.type==='application/pdf'){
+    document.getElementById('cropBox').classList.add('hidden');
+    document.getElementById('size').value='size-a4'; sizeBadlo();
+    msg.textContent='⏳ PDF taiyaar ho raha hai...';
+    const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+    area.classList.remove('hidden');
+    for(let p=1;p<=pdf.numPages;p++){
+      const page=await pdf.getPage(p), vp=page.getViewport({scale:2.5});
+      const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+      await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+      area.appendChild(cv);
+    }
+    msg.textContent='✅ A4 taiyaar hai, Colour ya B/W chuno';
+    document.getElementById('tools').classList.remove('hidden');
+    document.getElementById('printBtn').classList.remove('hidden');
+  }else{
+    document.getElementById('size').value='size-aadha'; sizeBadlo();
+    const img=document.getElementById('cropImg');
+    img.src=URL.createObjectURL(f);
+    document.getElementById('cropBox').classList.remove('hidden');
+    msg.textContent='✂️ Crop karo, 🔄 ghumao, phir Crop Karo dabao';
+    img.onload=()=>{ cropper=new Cropper(img,{viewMode:1,autoCropArea:0.85,background:false}); };
+  }
+};
+
+function sliderGhumao(v){ degree=parseInt(v); document.getElementById('deg').textContent=degree; if(cropper)cropper.rotateTo(degree); }
+function ghumao90(d,seedha){ degree=seedha?0:((degree+d)%360+360)%360; document.getElementById('slider').value=degree; document.getElementById('deg').textContent=degree; if(cropper)cropper.rotateTo(degree); }
+
+function cropLagao(){
+  if(!cropper)return;
+  const cv=cropper.getCroppedCanvas({maxWidth:2000,maxHeight:2000});
+  cropper.destroy(); cropper=null;
+  document.getElementById('cropBox').classList.add('hidden');
+  area.innerHTML=''; area.appendChild(cv); area.classList.remove('hidden');
+  document.getElementById('tools').classList.remove('hidden');
+  document.getElementById('printBtn').classList.remove('hidden');
+  msg.textContent='✅ A4 taiyaar hai, Colour ya B/W chuno';
+}
+
+function saafKaro(){
+  const cv=area.querySelector('canvas'); if(!cv)return;
+  const ctx=cv.getContext('2d'), im=ctx.getImageData(0,0,cv.width,cv.height), d=im.data;
+  for(let i=0;i<d.length;i+=4){
+    let g=(d[i]+d[i+1]+d[i+2])/3;
+    g=g>200?255:(g<90?0:Math.min(255,g*1.25));
+    d[i]=d[i+1]=d[i+2]=g;
+  }
+  ctx.putImageData(im,0,0); msg.textContent='✅ Saaf ho gaya';
+}
+</script>
+</body></html>
