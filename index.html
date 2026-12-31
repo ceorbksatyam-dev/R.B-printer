@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYO PRINT</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="cvReady=true"></script>
+<script src="https://cdn.jsdelivr.net/gh/puffinsoft/jscanify@master/src/jscanify.min.js"></script>
+<style>
+@media print{body{background:#fff!important}.no-print{display:none!important}#printArea{box-shadow:none!important;margin:0!important;padding:0!important;width:100%!important}canvas{width:100%!important;page-break-after:always}@page{size:A4;margin:8mm}}
+canvas{max-width:100%;height:auto;background:#fff}
+</style></head>
+<body class="bg-gray-100 p-4">
+<div class="no-print max-w-md mx-auto bg-white rounded-2xl shadow p-5">
+<h1 class="text-3xl font-black text-center"><span class="text-red-600">ROYO</span> PRINT</h1>
+<p class="text-center text-sm text-gray-500">QR Scan Karo, Document Dalo, Print Niklega</p>
+<label class="block mt-5 bg-red-600 text-white text-center py-4 rounded-xl font-black text-lg">
+📄 Document Dalo
+<input id="file" type="file" accept="image/*,.pdf" class="hidden">
+</label>
+<p id="msg" class="text-center text-sm font-bold mt-3 text-gray-600"></p>
+<div id="tools" class="hidden mt-3 grid grid-cols-3 gap-2">
+<button onclick="ghumao(-1)" class="border rounded-lg py-3 font-black">↺ 1°</button>
+<button onclick="saafKaro()" class="bg-black text-white rounded-lg py-3 font-black">✨ Saaf Karo</button>
+<button onclick="ghumao(1)" class="border rounded-lg py-3 font-black">↻ 1°</button>
+</div>
+<button id="printBtn" onclick="window.print()" class="hidden w-full mt-3 bg-green-600 text-white py-4 rounded-xl font-black text-lg">🖨️ Print Karo</button>
+<p class="text-xs text-center text-gray-400 mt-2">Print dabane par apna HP printer chuno. Document save nahi hota.</p>
+</div>
+<div id="printArea" class="max-w-md mx-auto mt-4 bg-white shadow rounded-xl p-2 hidden"></div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let cvReady=false, angle=0, asliImg=null;
+const area=document.getElementById('printArea'), msg=document.getElementById('msg');
+
+document.getElementById('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f)return;
+  area.innerHTML=''; area.classList.remove('hidden');
+  document.getElementById('printBtn').classList.add('hidden');
+  document.getElementById('tools').classList.add('hidden');
+  msg.textContent='⏳ Document taiyaar ho raha hai...';
+  try{
+    if(f.type==='application/pdf'){ await pdfBanao(f); }
+    else{ await photoBanao(f); }
+    msg.textContent='✅ Taiyaar hai, Print Karo dabao';
+    document.getElementById('printBtn').classList.remove('hidden');
+  }catch(err){ msg.textContent='❌ Ye file nahi khuli, dusri photo/PDF dalo'; }
+};
+
+async function pdfBanao(f){
+  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p);
+    const vp=page.getViewport({scale:2.5});
+    const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+    await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+    area.appendChild(cv);
+  }
+}
+
+function photoBanao(f){
+  return new Promise((res,rej)=>{
+    const img=new Image();
+    img.onload=()=>{
+      asliImg=img; angle=0;
+      document.getElementById('tools').classList.remove('hidden');
+      seedhaCropKaro(); res();
+    };
+    img.onerror=rej;
+    img.src=URL.createObjectURL(f);
+  });
+}
+
+function seedhaCropKaro(){
+  area.innerHTML='';
+  // 1) OpenCV taiyaar hai to document ke 4 kone pakad kar seedha + crop
+  if(cvReady && window.jscanify){
+    try{
+      const scanner=new jscanify();
+      const out=scanner.extractPaper(asliImg,1240,1754);
+      if(out && out.width>200){ area.appendChild(out); return; }
+    }catch(e){}
+  }
+  // 2) Nahi to kinare kaat kar A4 par rakho
+  const cv=document.createElement('canvas');
+  cv.width=asliImg.naturalWidth; cv.height=asliImg.naturalHeight;
+  cv.getContext('2d').drawImage(asliImg,0,0);
+  area.appendChild(kinaraKaato(cv));
+}
+
+function kinaraKaato(cv){
+  const ctx=cv.getContext('2d'), w=cv.width, h=cv.height;
+  const d=ctx.getImageData(0,0,w,h).data;
+  let t=h,b=0,l=w,r=0;
+  for(let y=0;y<h;y+=3)for(let x=0;x<w;x+=3){
+    const i=(y*w+x)*4;
+    if(d[i]<230||d[i+1]<230||d[i+2]<230){
+      if(y<t)t=y; if(y>b)b=y; if(x<l)l=x; if(x>r)r=x;
+    }
+  }
+  if(r<=l||b<=t)return cv;
+  const pad=20; l=Math.max(0,l-pad); t=Math.max(0,t-pad);
+  r=Math.min(w,r+pad); b=Math.min(h,b+pad);
+  const c2=document.createElement('canvas'); c2.width=r-l; c2.height=b-t;
+  c2.getContext('2d').drawImage(cv,l,t,c2.width,c2.height,0,0,c2.width,c2.height);
+  return c2;
+}
+
+function ghumao(d){
+  angle+=d;
+  const purana=area.querySelector('canvas'); if(!purana)return;
+  const cv=document.createElement('canvas');
+  const rad=angle*Math.PI/180;
+  cv.width=Math.abs(purana.width*Math.cos(rad))+Math.abs(purana.height*Math.sin(rad));
+  cv.height=Math.abs(purana.width*Math.sin(rad))+Math.abs(purana.height*Math.cos(rad));
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.translate(cv.width/2,cv.height/2); ctx.rotate(rad);
+  ctx.drawImage(purana,-purana.width/2,-purana.height/2);
+  area.innerHTML=''; area.appendChild(cv);
+}
+
+function saafKaro(){
+  const cv=area.querySelector('canvas'); if(!cv)return;
+  const ctx=cv.getContext('2d');
+  const im=ctx.getImageData(0,0,cv.width,cv.height), d=im.data;
+  for(let i=0;i<d.length;i+=4){
+    let g=(d[i]+d[i+1]+d[i+2])/3;
+    g=g>200?255:(g<90?0:g*1.25); // safed saaf, kala gehra
+    d[i]=d[i+1]=d[i+2]=Math.min(255,g);
+  }
+  ctx.putImageData(im,0,0);
+  msg.textContent='✅ Saaf ho gaya';
+}
+</script>
+</body></html>
