@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYO PRINT</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>var cvReady=false;function cvLoad(){cvReady=true;}</script>
+<script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="cvLoad()"></script>
+<script src="https://cdn.jsdelivr.net/gh/puffinsoft/jscanify@master/src/jscanify.min.js"></script>
+<style>
+#printArea{width:100%;aspect-ratio:210/297;background:#fff;padding:10px}
+#printArea canvas{display:block;margin:0 auto 10px;width:100%}
+.rang-bw canvas{filter:grayscale(100%) contrast(1.25) brightness(1.05)}
+@media print{body{background:#fff!important;padding:0!important}.no-print{display:none!important}
+#printArea{box-shadow:none!important;margin:0!important;width:210mm!important;height:297mm!important}
+@page{size:A4 portrait;margin:5mm}}
+#cropWrap{position:relative;touch-action:none;user-select:none}
+#cropImg{width:100%;display:block}
+.kona{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;background:#fff;border:4px solid #d9232e;border-radius:50%;z-index:5;touch-action:none}
+#rekha{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+</style></head>
+<body class="bg-gray-100 p-4">
+<div class="no-print max-w-md mx-auto bg-white rounded-2xl shadow p-5">
+<h1 class="text-3xl font-black text-center"><span class="text-red-600">ROYO</span> PRINT</h1>
+<p class="text-center text-sm text-gray-500">Aadhaar Front + Back, Ek Hi A4 Par</p>
+
+<div class="grid grid-cols-2 gap-2 mt-4">
+<button id="modeEk" onclick="modeBadlo('ek')" class="py-3 rounded-xl font-black border-2">📄 Ek Document</button>
+<button id="modeAadhaar" onclick="modeBadlo('aadhaar')" class="py-3 rounded-xl font-black border-2 border-red-600 bg-red-50">🪪 Aadhaar Front+Back</button>
+</div>
+<p id="msg" class="text-center text-sm font-bold mt-3 text-gray-600">1️⃣ Pehle Front wali photo dalo</p>
+
+<!-- Aadhaar mode -->
+<div id="aadhaarBox" class="mt-3">
+<label class="block bg-red-600 text-white text-center py-4 rounded-xl font-black">
+1️⃣ Front Dalo
+<input id="frontFile" type="file" accept="image/*" class="hidden">
+</label>
+<img id="frontImg" class="hidden w-full rounded-xl border mt-2">
+<button id="frontCropBtn" onclick="cropKaro('front')" class="hidden w-full mt-2 bg-black text-white py-4 rounded-xl font-black text-lg">✂️ Front Crop Karo</button>
+
+<label id="backLabel" class="hidden block bg-red-600 text-white text-center py-4 rounded-xl font-black mt-3">
+2️⃣ Back Dalo
+<input id="backFile" type="file" accept="image/*" class="hidden">
+</label>
+<img id="backImg" class="hidden w-full rounded-xl border mt-2">
+<button id="backCropBtn" onclick="cropKaro('back')" class="hidden w-full mt-2 bg-black text-white py-4 rounded-xl font-black text-lg">✂️ Back Crop Karo</button>
+</div>
+
+<!-- Ek document mode -->
+<div id="ekBox" class="hidden mt-3">
+<label class="block bg-red-600 text-white text-center py-4 rounded-xl font-black">
+📄 Document / PDF Dalo
+<input id="ekFile" type="file" accept="image/*,.pdf" class="hidden">
+</label>
+<img id="ekImg" class="hidden w-full rounded-xl border mt-2">
+<button id="ekCropBtn" onclick="cropKaro('ek')" class="hidden w-full mt-2 bg-black text-white py-4 rounded-xl font-black text-lg">✂️ Crop Karo</button>
+</div>
+
+<!-- 4 kone wala crop -->
+<div id="cropBox" class="hidden mt-3">
+<div id="cropWrap">
+<img id="cropImg">
+<svg id="rekha"><polygon id="poly" fill="rgba(217,35,46,0.15)" stroke="#d9232e" stroke-width="3"/></svg>
+<div class="kona" data-i="0"></div><div class="kona" data-i="1"></div>
+<div class="kona" data-i="2"></div><div class="kona" data-i="3"></div>
+</div>
+<p class="text-xs text-center text-gray-500 mt-2">🔴 Chaaro gole card ke kono par rakho</p>
+<button onclick="charKoneCrop()" class="w-full mt-2 bg-black text-white py-4 rounded-xl font-black">✂️ Crop Karo, Seedha Karo</button>
+</div>
+
+<div id="tools" class="hidden mt-3">
+<label class="font-black text-sm">🎨 Kaisa print chahiye?</label>
+<div class="grid grid-cols-2 gap-2 mt-1">
+<button id="btnColour" onclick="rangBadlo('rang-colour')" class="py-3 rounded-lg font-black border-2 border-red-600 bg-red-50">🌈 Colour</button>
+<button id="btnBW" onclick="rangBadlo('rang-bw')" class="py-3 rounded-lg font-black border-2">⬛ Black & White</button>
+</div>
+</div>
+<button id="printBtn" onclick="window.print()" class="hidden w-full mt-3 bg-green-600 text-white py-4 rounded-xl font-black text-lg">🖨️ A4 Par Print Karo</button>
+</div>
+<div id="printArea" class="rang-colour max-w-md mx-auto mt-4 shadow hidden"></div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let mode='aadhaar', photo={front:null,back:null,ek:null}, imgObj={front:null,back:null,ek:null};
+let cropCanvas={front:null,back:null,ek:null}, abhiCrop=null, kone=[];
+const area=document.getElementById('printArea'), msg=document.getElementById('msg');
+const wrap=document.getElementById('cropWrap'), cropImg=document.getElementById('cropImg');
+
+function modeBadlo(m){
+ mode=m;
+ document.getElementById('aadhaarBox').classList.toggle('hidden',m!=='aadhaar');
+ document.getElementById('ekBox').classList.toggle('hidden',m!=='ek');
+ document.getElementById('modeEk').className='py-3 rounded-xl font-black border-2 '+(m==='ek'?'border-red-600 bg-red-50':'');
+ document.getElementById('modeAadhaar').className='py-3 rounded-xl font-black border-2 '+(m==='aadhaar'?'border-red-600 bg-red-50':'');
+ msg.textContent=m==='aadhaar'?'1️⃣ Pehle Front wali photo dalo':'📄 Document ya PDF dalo';
+}
+function rangBadlo(r){
+ area.classList.remove('rang-colour','rang-bw');area.classList.add(r);
+ document.getElementById('btnColour').className='py-3 rounded-lg font-black border-2 '+(r==='rang-colour'?'border-red-600 bg-red-50':'');
+ document.getElementById('btnBW').className='py-3 rounded-lg font-black border-2 '+(r==='rang-bw'?'border-black bg-gray-200':'');
+}
+
+function photoDali(kun, file){
+ photo[kun]=URL.createObjectURL(file);
+ imgObj[kun]=new Image(); imgObj[kun].src=photo[kun];
+ const im=document.getElementById(kun+'Img');
+ im.src=photo[kun]; im.classList.remove('hidden');
+ document.getElementById(kun+'CropBtn').classList.remove('hidden');
+ msg.textContent='👇 ✂️ Crop Karo dabao';
+}
+document.getElementById('frontFile').onchange=e=>photoDali('front',e.target.files[0]);
+document.getElementById('backFile').onchange=e=>photoDali('back',e.target.files[0]);
+document.getElementById('ekFile').onchange=async e=>{
+ const f=e.target.files[0];
+ if(f.type==='application/pdf'){
+  msg.textContent='⏳ PDF taiyaar ho raha hai...';
+  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  area.innerHTML='';
+  for(let p=1;p<=pdf.numPages;p++){
+   const page=await pdf.getPage(p),vp=page.getViewport({scale:2.5});
+   const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
+   await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+   area.appendChild(cv);
+  }
+  area.classList.remove('hidden');
+  document.getElementById('tools').classList.remove('hidden');
+  document.getElementById('printBtn').classList.remove('hidden');
+  msg.textContent='✅ PDF A4 par taiyaar hai';
+ }else photoDali('ek',f);
+};
+
+function cropKaro(kun){
+ abhiCrop=kun;
+ msg.textContent='🤖 Crop ho raha hai, ruko...';
+ let wait=0;
+ const check=setInterval(()=>{
+  wait+=500;
+  if(cvReady && window.cv && window.jscanify){
+   clearInterval(check);
+   try{
+    const out=new jscanify().extractPaper(imgObj[kun],1700,1080);
+    if(out && out.width>300){cropHoGaya(kun,out);return;}
+   }catch(err){}
+   manualCrop(kun);
+  }else if(wait>=8000){clearInterval(check);manualCrop(kun);}
+ },500);
+}
+
+function cropHoGaya(kun,canvas){
+ cropCanvas[kun]=canvas;
+ document.getElementById('cropBox').classList.add('hidden');
+ if(mode==='aadhaar' && kun==='front'){
+  document.getElementById('frontCropBtn').classList.add('hidden');
+  document.getElementById('backLabel').classList.remove('hidden');
+  msg.textContent='✅ Front crop ho gaya. 2️⃣ Ab Back wali photo dalo';
+  return;
+ }
+ // A4 par lagao: Front upar, Back neeche
+ area.innerHTML='';
+ if(mode==='aadhaar'){
+  area.appendChild(cropCanvas.front);
+  area.appendChild(cropCanvas.back);
+  msg.textContent='✅ Front upar, Back neeche, ek hi A4 par taiyaar hai';
+ }else{
+  area.appendChild(cropCanvas.ek);
+  msg.textContent='✅ Crop ho gaya, A4 par taiyaar hai';
+ }
+ area.classList.remove('hidden');
+ document.getElementById('tools').classList.remove('hidden');
+ document.getElementById('printBtn').classList.remove('hidden');
+}
+
+function manualCrop(kun){
+ abhiCrop=kun;
+ document.getElementById('cropBox').classList.remove('hidden');
+ msg.textContent='🔴 Auto nahi pakda, chaaro gole kono par rakho';
+ cropImg.onload=()=>{
+  const w=wrap.clientWidth,h=wrap.clientHeight;
+  kone=[{x:w*0.08,y:h*0.08},{x:w*0.92,y:h*0.08},{x:w*0.92,y:h*0.92},{x:w*0.08,y:h*0.92}];
+  koneDikhao();
+ };
+ cropImg.src=photo[kun];
+ cropImg.scrollIntoView({behavior:'smooth'});
+}
+function koneDikhao(){
+ document.querySelectorAll('.kona').forEach((el,i)=>{el.style.left=kone[i].x+'px';el.style.top=kone[i].y+'px';});
+ document.getElementById('poly').setAttribute('points',kone.map(p=>p.x+','+p.y).join(' '));
+ document.getElementById('rekha').setAttribute('viewBox','0 0 '+wrap.clientWidth+' '+wrap.clientHeight);
+}
+let pakda=null;
+document.querySelectorAll('.kona').forEach(el=>{
+ el.addEventListener('pointerdown',e=>{pakda=parseInt(el.dataset.i);el.setPointerCapture(e.pointerId);});
+ el.addEventListener('pointermove',e=>{
+  if(pakda===null)return;
+  const r=wrap.getBoundingClientRect();
+  kone[pakda].x=Math.max(0,Math.min(r.width,e.clientX-r.left));
+  kone[pakda].y=Math.max(0,Math.min(r.height,e.clientY-r.top));
+  koneDikhao();
+ });
+ el.addEventListener('pointerup',()=>pakda=null);
+});
+
+function charKoneCrop(){
+ if(!cvReady || !window.cv){msg.textContent='⏳ 5 second ruko, load ho raha hai';return;}
+ const img=imgObj[abhiCrop];
+ const sx=img.naturalWidth/wrap.clientWidth, sy=img.naturalHeight/wrap.clientHeight;
+ const src=cv.imread(img);
+ const srcPts=cv.matFromArray(4,1,cv.CV_32FC2,kone.flatMap(p=>[p.x*sx,p.y*sy]));
+ const W=1700,H=1080;
+ const dstPts=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,W,0,W,H,0,H]);
+ const M=cv.getPerspectiveTransform(srcPts,dstPts);
+ const dst=new cv.Mat();
+ cv.warpPerspective(src,dst,M,new cv.Size(W,H));
+ const out=document.createElement('canvas');out.width=W;out.height=H;
+ cv.imshow(out,dst);
+ src.delete();dst.delete();M.delete();srcPts.delete();dstPts.delete();
+ cropHoGaya(abhiCrop,out);
+}
+</script>
+</body></html>
